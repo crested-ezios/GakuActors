@@ -6,3 +6,4 @@ desktop-rust/target/
 *.lib
 __pycache__/
 *.log
+DevAgents/

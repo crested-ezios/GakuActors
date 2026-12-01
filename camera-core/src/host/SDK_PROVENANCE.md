@@ -42,10 +42,10 @@ change `GakuPlugin.h` or its existing tables.
 
 Hosted can explicitly use these vendored headers without an adjacent checkout.
 The development and public staging wrappers differ in their default SDK choice;
-see [BUILDING.md](../../BUILDING.md). An explicit SDK directory is compared
+see [camera-core/README.md](../../README.md). An explicit SDK directory is compared
 against all four headers by the wrapper and CMake. A compatible runtime providing the required services in
 `HostedPlugin.cpp` is needed to run Hosted; Standalone does not need Loader.
 
 `GakuLocalifyCameraWrite.h` and `GakuLocalifyCameraRender.h` remain Localify's
 coexistence interfaces, implemented in this repository. No Loader, Motion or
-VRify implementation is included. See [BUILDING.md](../../BUILDING.md).
+VRify implementation is included. See [camera-core/README.md](../../README.md).

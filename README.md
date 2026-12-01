@@ -164,7 +164,7 @@ GakuActors 可以独立管理场景资源；GakuMotion 负责外部动作、镜�
 
 桌面资源库后端的源码在 [`resource-backend/`](resource-backend/)，完整 Windows 安装包的组装步骤见 [发布构建说明](release/构建说明.md)。
 
-开发实现和历史验证记录见 [独立窗口说明](docs/NATIVE_DESKTOP.md)、[场景资源迁移记录](docs/SCENE_RESOURCE_MIGRATION.md) 和 [验证记录](docs/VALIDATION.md)；历史记录中的版本与状态不一定代表当前最新构建。
+人物与预设工作区说明见 [人物与预设工作区](docs/PEOPLE_WORKSPACE.md)，场景资源管理独立化说明见 [场景资源迁移记录](docs/SCENE_RESOURCE_MIGRATION.md)。
 
 当前 Slint 页面、软件渲染配置、图片缓存限制及实机验收边界见 [Slint 独立窗口](docs/SLINT_DESKTOP.md)。
 
