@@ -31,4 +31,4 @@ GakuMotion 源码采用 MIT 许可；如迁移其代码，必须保留相应版�
 
 已接入实验性资源扫描、人物渲染器显隐、精确匹配的角色道具显隐、场景节点树、相机纯色背景及摄影背景载入替换。扫描和控制只在拍摄／Live 场景显式启用；摄影替换钩子在摄影场景建立，加载器发现同址钩子占用时拒绝安装。场景树有 4096 节点扫描及 32 层展示上限，并锁定受保护或原本不可见的节点；道具仍限于指定结构。
 
-布尔状态不能识别两个插件做出的相同写入。当前以检测到 GakuMotion 播放状态服务时尝试恢复并停用本插件显隐来保守避让；没有实现双方的细粒度控制权交接，因此不支持两者同时使用场景资源控制。未提供该服务的旧版或其他插件不能据此保证无冲突。所有新运行时路径尚未经过游戏内验证，合成测试不证明游戏内效果。
+布尔状态不能识别两个插件做出的相同写入。当前已实现测试版 **Motion 资源控制交接**：当配套 GakuMotion 提供 `gakumotion.visual-handoff` 服务时，桌面端可经 `Action::SetVisualHandoff` 触发 `GakuActors` 向 Motion 请求释放并恢复其资源控制，随后自动启用本插件显隐；交还时也会先恢复本插件修改过的资源状态，配套补丁见 [`compat/gakumotion-visual-handoff.patch`](../compat/gakumotion-visual-handoff.patch)（另见 [README.md](../README.md#与-gakumotion-一起使用)）。对于未提供 `gakumotion.visual-handoff` 的旧版 Motion，仍通过检测 `gakumotion.playback-state` 保守避让（尝试恢复并停用本插件显隐）。交接及真实游戏组合仍需实机验证，合成测试不证明游戏内效果。

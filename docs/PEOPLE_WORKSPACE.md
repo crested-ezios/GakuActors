@@ -12,7 +12,7 @@
 2. `load_part_thumbnail` 仅接受当前目录中的身体或头部 ID，转为已有主线程图片读取命令。桌面端无法通过此命令指定任意纹理名。
 3. 桌面端优先读取插件预缓存的 PNG，命中时直接返回图库，不再排队请求游戏纹理。PNG 缓存保存来源 MD5、完整资源名和自身 SHA-256 校验。快速索引绑定当前游戏资源清单。
 4. PNG 尚未预缓存时，再读取游戏已加载图片或本地 Octo 资源包，经校验后用 UnityPy 解出唯一匹配的 Sprite 或 Texture2D，并持久保存 PNG。普通界面读取保持离线。
-5. 图片经有上限的 PNG 解码后交给 GDI，以保持比例的方式绘制。没有官方记录、未缓存或匹配不唯一时显示原因。
+5. 图片经有上限的 PNG 解码后由 Slint 软件渲染器（经 `.fit(192, 192)` 等比缩放）以保持比例的方式绘制。没有官方记录、未缓存或匹配不唯一时显示原因。
 
 原始组合的头部 icon 必须同时匹配脸部和头发；相同头发下存在多个脸部时不能只按头发猜测。模型 icon 代表目录中的部件，不是自定义头身组合的完整三维渲染。
 
@@ -22,8 +22,8 @@
 
 2026-11-16 本机核验：共 1,011 个模型 icon，886 个复用游戏缓存，125 个从官方补下载（11,495,827 字节）。全部 PNG 已生成并通过完整性检查，缺失及失败均为 0。PNG 热读取无需加载 UnityPy，损坏的缓存会被拒绝。
 
-- `build-people-ui.ps1 -Target Test`：布局边界、分页、目录筛选、保存结果匹配、图片关联、管道与 PNG 单元测试。
-- `build-people-ui.ps1 -Target Release`：构建独立窗口。
+- `cargo test --locked --manifest-path desktop-rust/Cargo.toml`：分页、图片缓存键、目录筛选、保存结果匹配、图片关联、管道与 PNG 单元测试（也可通过 `./Test-DesktopVisuals.ps1` 运行 Slint 桌面视觉与布局回归）。
+- `./build-desktop.ps1`：构建 Slint 独立窗口并收集依赖许可至 `build/slint-desktop/`；插件及 C++ 回归测试使用 `./build.ps1 -Target Tests`（或 `./build.ps1 -Target Runtime -ConanToolchain <path>` 构建 `GakuActors.dll`）。
 - C++ core tests：校验新增部件图标命令的真实目录 ID 绑定、错误类型与越界输入。
 - `--model-icon-check <游戏目录> <原生图标资源名>`：仅通过 CLI 验证实际缓存资源与嵌入式读取器。
 

@@ -1,12 +1,12 @@
 # Slint 独立窗口
 
-人物、预设、场景人物、场景节点和道具页面使用 Slint 1.19.0。入口是 `desktop-rust/src/slint_main.rs`，声明式界面位于 `slint_ui.rs`。旧 Win32 代码作为模块保留，仅为乐库和原有辅助 CLI 入口服务；资源管理页面不会启动旧 Win32 布局。
+人物、预设、场景人物、场景节点和道具页面使用 Slint 1.19.0。入口是 `desktop-rust/src/slint_main.rs`，声明式界面位于 `slint_ui.rs`。`--music-only` 独立乐库窗口同样通过 Slint `MusicWindow`（`desktop-rust/src/music_window.rs` / `desktop-rust/src/music_ui.rs`）渲染；旧 Win32 模块（`desktop-rust/src/main.rs` 中的 `legacy::main()`）仅保留用于辅助 CLI 入口（`--model-icon*`、`--music-volume-*`、`--music-json`、`--music-export*`、`--music-scan`、`--self-test`、`--ipc-self-test`），资源管理与乐库图形窗口均不再启动旧 Win32 布局。
 
 ## 渲染与占用
 
 - Cargo 关闭 Slint 默认特性，只启用 Winit 与 software renderer；启动时再次明确选择 software，失败时不会回退 GPU 渲染器。
 - 不启用 FemtoVG、Skia、wgpu、Qt 或 WebView 渲染后端。Windows 桌面合成仍可能占用 GPU，软件绘制不等于系统显存绝对为零。
-- 预设和模型采用按可用宽度自适应的网格，每页最多 24 项；图像与文字裁剪在卡片内。PNG 在后台解码，最大保留 256×256 图像；最多缓存 48 对图片，像素负载上限约 24 MiB，不等于整个进程内存上限。
+- 预设和模型采用按可用宽度自适应的网格，每页最多 24 项；图像与文字裁剪在卡片内。缩略图解码器接受最大 `1024×1024` 的输入 PNG（在后台解码），并经 `.fit(192, 192)` 等比缩放；UI 最多缓存 `128` 对图片（`CACHE = 128`），像素负载上限约 36 MiB，不等于整个进程内存上限。
 - IPC 命令通道、图片待办和返回事件都有界；人物位置更新只合并相邻的同人物移动，重置等命令维持顺序。
 - 160 ms 的 UI 定时器只读取后台消息，不强制重绘；没有数据变化时不更新控件模型。
 

@@ -1,6 +1,6 @@
 # 来源与许可
 
-- 乐库清单解码和资源头掩码格式参考 [gkmasToolkit](https://github.com/kishidanatsumi/gkmasToolkit) 的 `ManifestDecryptor.py`、`octodb.proto` 和 `MaskedHeaderStream.py`。Live 音频导出使用 [UnityPy](https://github.com/K0lb3/UnityPy) 及其依赖；安装目录中的 `GakuActors.Desktop.deps` 保留各发行包的许可与元数据。通用音频解码使用 [vgmstream](https://github.com/vgmstream/vgmstream)；安装目录 `GakuActors.Vgmstream` 保留发布包的许可证和随附文件。
+- 乐库清单解码和资源头掩码格式参考 [gkmasToolkit](https://github.com/kishidanatsumi/gkmasToolkit) 的 `ManifestDecryptor.py`、`octodb.proto` 和 `MaskedHeaderStream.py`。Live 音频导出使用 [UnityPy](https://github.com/K0lb3/UnityPy) 及其依赖；`build-desktop.ps1` 输出目录中的 `GakuActors.Desktop.licenses` 保留各发行包的许可与元数据。通用音频解码使用 [vgmstream](https://github.com/vgmstream/vgmstream)；安装目录 `GakuActors.Vgmstream` 保留发布包的许可证和随附文件。
 
 - `include/GakuPlugin.h`、`include/GakuPaths.h`：复制自本地 `source-clock-fix/include`，基线 Git 提交 `5ecedd0`。为 GakuLoader C ABI v1 消费者头文件，未改动；随附来源仓的 MIT 许可于 `vendor/GakuMotion-LICENSE.txt`。不声称这些文件为本项目原创。
 - `vendor/imgui/`：复制自同一基线的 Dear ImGui 源码，保持文件内容及 `LICENSE.txt`；MIT 许可，Copyright (c) 2014-2023 Omar Cornut。
@@ -15,7 +15,7 @@
 - `src/NativeResources.inl` 中的道具名称保护规则改编自 GakuMotion 的 `src/GkLiveActorPropPolicy.hpp`，场景视觉节点名称分类参考 `src/GkStageManager.hpp`，基线提交 `1757f8e`。其 MIT 许可及版权声明保存在 `vendor/GakuMotion-LICENSE.txt`。
 - 摄影背景载入钩子的接口定位和预设名称参考同一提交中的 `src/GkStageLoadOverride.hpp`、`src/GkStageLoadPolicy.hpp`；纯色相机操作及场景保护名单参考 `src/GkStageManager.hpp` 和 `src/GkStageRuntime.hpp`。本项目的实现及生命周期保护仍需单独验证。
 - Rust 窗口使用的运行时依赖由 `desktop-rust/Cargo.lock` 锁定；所选 MIT 许可文本和各库版权声明保存在 `desktop-rust/licenses/`。窗口程序发布时应一并提供这些许可文件。
-- 资源管理窗口使用 Slint 1.19.0，选择 GPL-3.0 许可；其 software renderer 和 Winit 后端通过显式特性启用。包含 Slint 的窗口程序按 GPL-3.0 分发，不将其重新授权为 MIT。`build-desktop.ps1` 收集 Cargo 依赖许可及版本清单；锁定源码依赖见 `desktop-rust/Cargo.lock`。乐库的原有 Win32 入口保留在同一程序的独立启动分支中。
+- 资源管理窗口使用 Slint 1.19.0，选择 GPL-3.0 许可；其 software renderer 和 Winit 后端通过显式特性启用。包含 Slint 的窗口程序按 GPL-3.0 分发，不将其重新授权为 MIT。`build-desktop.ps1` 收集 Cargo 依赖许可及版本清单至 `GakuActors.Desktop.licenses`；锁定源码依赖见 `desktop-rust/Cargo.lock`。`--music-only` 独立乐库窗口同样通过 Slint `MusicWindow`（`desktop-rust/src/music_window.rs` / `desktop-rust/src/music_ui.rs`）渲染；旧 Win32 模块中的 `legacy::main()` 仅保留用于辅助 CLI 入口（`--model-icon*`、`--music-volume-*`、`--music-json`、`--music-export*`、`--music-scan`、`--self-test`、`--ipc-self-test`）。
 
 模型实体问题的排查另参考了用户提供的 `https://github.com/chihya72/gakumas-modding` 文档及其链接的 `gakumas-mod-runtime` 项目，核对了实际资产加载、网格／材质／骨骼和初始化的边界。未复制该 GPL 项目的加载／替换源代码；本插件使用独立实现的元数据调用桥接与游戏原生角色加载入口，不将替换现有网格冒充新增完整角色。
 
