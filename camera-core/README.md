@@ -42,6 +42,11 @@ Localify camera provider already exists at runtime startup, the embedded impleme
 remains dormant instead of acquiring conflicting hooks. GakuActors prefers the compatible
 existing `gakulocalify.free-camera-control` service when present.
 
-The detached camera, input fence, provider coordination and runtime startup are
-not yet verified together inside the game. Compile success alone does not
-establish that the game version and installed plugin combination are compatible.
+In `GakuLoader v1.1.0+` Camera Authority mode, runtime startup, `gakuactors` provider
+registration, cooperative handoff with `GakuMotion` (`acquireLease` /
+`onReleaseRequested` / `releaseLease`), live camera pose/FOV seeding across
+timeline seeks, and baseline restoration on release have been verified inside the
+game (5-idol studio playback with `GakuLoader` unified camera gateway and
+`GakuMotion`). Interactive keyboard/gamepad driving and mode switching while
+Camera Authority is active, as well as the legacy fallback path on older hosts,
+were not exercised in that run and remain subject to targeted verification.

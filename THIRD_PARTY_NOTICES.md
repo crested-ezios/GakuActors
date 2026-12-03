@@ -2,7 +2,7 @@
 
 - 乐库清单解码和资源头掩码格式参考 [gkmasToolkit](https://github.com/kishidanatsumi/gkmasToolkit) 的 `ManifestDecryptor.py`、`octodb.proto` 和 `MaskedHeaderStream.py`。Live 音频导出使用 [UnityPy](https://github.com/K0lb3/UnityPy) 及其依赖；`build-desktop.ps1` 输出目录中的 `GakuActors.Desktop.licenses` 保留各发行包的许可与元数据。通用音频解码使用 [vgmstream](https://github.com/vgmstream/vgmstream)；安装目录 `GakuActors.Vgmstream` 保留发布包的许可证和随附文件。
 
-- `include/GakuPlugin.h`、`include/GakuPaths.h`：复制自本地 `source-clock-fix/include`，基线 Git 提交 `5ecedd0`。为 GakuLoader C ABI v1 消费者头文件，未改动；随附来源仓的 MIT 许可于 `vendor/GakuMotion-LICENSE.txt`。不声称这些文件为本项目原创。
+- `include/GakuPlugin.h`、`include/GakuPaths.h`、`include/GakuCamera.h`、`include/GakuCameraAuthority.h`（以及 `camera-core/src/host/` 中配套的 `GakuLanguage.h`、`GakuLifecycle.h`）：同步自 `GakuLoader-API` `0.1.0`（提交 `b5c3efc`）的 C ABI 消费者头文件，未改动；Copyright 2026 GakuLoader Contributors，MIT 许可文本见 `camera-core/src/host/GakuPlugin.LICENSE.txt`。不声称这些文件为本项目原创。`include/GakuActorsCamera.h` 为本插件对外暴露的自由视角控制契约。
 - `vendor/imgui/`：复制自同一基线的 Dear ImGui 源码，保持文件内容及 `LICENSE.txt`；MIT 许可，Copyright (c) 2014-2023 Omar Cornut。
 - `vendor/nlohmann/json.hpp`：复制自本地 `source/GakuLocalify-hosted/src/deps/nlohmann/json.hpp`，未改动。其头部保留 Niels Lohmann 的版权和 MIT 许可说明。
 - `camera-core/` 基于本地 GakuLocalify hosted 源码及其相机、输入屏蔽实现，基线提交 `cd5db7bda8009bdd52aed43309c7b827f681fbb3`，包含当地后续修改。该代码遵循 GPL-3.0，文本见 `camera-core/LICENSE`；已与主插件链接的整合版 DLL 按 GPL-3.0 发行，不作为 MIT 代码重新授权。构建保留了部分未启用的 Localify 源码以满足编译依赖；运行时不启用其汉化界面和翻译钩子。

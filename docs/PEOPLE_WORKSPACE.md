@@ -27,4 +27,4 @@
 - C++ core tests：校验新增部件图标命令的真实目录 ID 绑定、错误类型与越界输入。
 - `--model-icon-check <游戏目录> <原生图标资源名>`：仅通过 CLI 验证实际缓存资源与嵌入式读取器。
 
-本次在本机缓存实际提取并解码了 `img_cos_amao-cstm-0000_body` 和 `img_cos_costume_head_amao-cstm-0053_head`。没有通过模拟游戏快照启动界面，也尚未在真实游戏场景中验收新界面、保存及加入人物。
+2026-11-16 本机缓存曾实际提取并解码 `img_cos_amao-cstm-0000_body` 和 `img_cos_costume_head_amao-cstm-0053_head`。2026-12-03 已在 `0.5.17` 实机单人摄影棚（`env_3d_adv_studio-01-00-noon`）中验证读取目录、保存 4 个角色预设（`actor_presets.json`）并加入 4 名原生角色（与场景原生角色共 5 人在 GakuMotion 中分别绑定动作轨）；桌面客户端通过 `0.5.17` 源码构建自检。更多场景、UI 人工交互及物理表现仍需持续实机回归。
