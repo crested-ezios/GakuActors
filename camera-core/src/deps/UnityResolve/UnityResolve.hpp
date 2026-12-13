@@ -126,13 +126,21 @@ public:
 						if (pMethod->args.empty() && args.empty()) return static_cast<RType*>(pMethod);
 						if (pMethod->args.size() == args.size()) {
 							size_t index{ 0 };
-							for (size_t i{ 0 }; const auto & typeName : args) if (typeName == "*" || typeName.empty() ? true : pMethod->args[i++]->pType->name == typeName) index++;
+							for (size_t i{ 0 }; i < args.size(); ++i) {
+								const auto& typeName = args[i];
+								if (typeName == "*" || typeName.empty() ||
+									(pMethod->args[i] && pMethod->args[i]->pType && pMethod->args[i]->pType->name == typeName)) {
+									index++;
+								}
+							}
 							if (index == pMethod->args.size()) return static_cast<RType*>(pMethod);
 						}
 					}
 				}
 
-				for (auto pMethod : methods) if (pMethod->name == name) return static_cast<RType*>(pMethod);
+				if (args.empty()) {
+					for (auto pMethod : methods) if (pMethod->name == name) return static_cast<RType*>(pMethod);
+				}
 			}
 			return nullptr;
 		}

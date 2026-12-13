@@ -67,6 +67,7 @@ std::function<void()> g_reload_all_data = [] { GkmsHosted::RequestReloadAllData(
 namespace {
 std::atomic_bool g_windowHookRequested{false};
 std::atomic_bool g_windowHookInstalled{false};
+HWND g_windowHookHwnd{nullptr};
 std::atomic_bool g_managedBootstrapDone{false};
 std::atomic_bool g_managedBootstrapStarted{false};
 GkmsHosted::FreeCameraInputApi g_freeInputApi;
@@ -401,7 +402,8 @@ LRESULT CALLBACK WndProcCallback(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
         } break;
         default: break;
     }
-    return CallWindowProc(g_pfnOldWndProc, hWnd, uMsg, wParam, lParam);
+    return g_pfnOldWndProc ? CallWindowProc(g_pfnOldWndProc, hWnd, uMsg, wParam, lParam)
+                           : DefWindowProcW(hWnd, uMsg, wParam, lParam);
 }
 
 void InstallWndProcHook() {
@@ -636,12 +638,25 @@ void InstallWindowHookOnMainThread() {
     SetLastError(0);
     const LONG_PTR previous=SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcCallback));
     if(!previous&&GetLastError()!=0){g_windowHookInstalled.store(false);GakumasLocal::Log::Error("Game window keyboard chain: installation failed");return;}
+    g_windowHookHwnd = window;
 #ifndef GKMS_CAMERA_ONLY
     LONG style = GetWindowLongW(window, GWL_STYLE);
     style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
     SetWindowLongW(window, GWL_STYLE, style);
 #endif
     GakumasLocal::Log::Info("Game window keyboard chain installed on the window thread");
+}
+
+void UninstallWindowHookOnMainThread() {
+    g_windowHookRequested.store(false, std::memory_order_release);
+    if (!g_windowHookInstalled.exchange(false, std::memory_order_acq_rel)) return;
+    using namespace GakumasLocal::WinHooks::Keyboard;
+    HWND hwnd = g_windowHookHwnd ? g_windowHookHwnd : FindOwnUnityWindow();
+    g_windowHookHwnd = nullptr;
+    if (!hwnd || !IsWindow(hwnd) || !g_pfnOldWndProc) return;
+    if (GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(WndProcCallback)) {
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_pfnOldWndProc));
+    }
 }
 
 void ToggleGameFullScreen() {

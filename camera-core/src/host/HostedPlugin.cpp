@@ -29,16 +29,44 @@
 #include "data/LocalifyData.hpp"
 #include "imgui/imgui.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 namespace {
 std::atomic_bool g_guiBindFailureLogged{false};
 std::atomic_bool g_injected{false};
 std::atomic_bool g_firstPanelFrameLogged{false};
+std::atomic_bool g_actorEntryBeforeRegistered{false};
+std::mutex g_legacyHooksMutex;
+std::vector<void*> g_legacyHookTargets;
 GkmsHosted::CameraWriteProvider g_cameraWrites;
 GkmsHosted::CameraRenderProvider g_cameraRenders;
+
+void TrackLegacyHookTarget(void* target) {
+    if (!target) return;
+    std::lock_guard<std::mutex> lock(g_legacyHooksMutex);
+    if (std::find(g_legacyHookTargets.begin(), g_legacyHookTargets.end(), target) == g_legacyHookTargets.end()) {
+        g_legacyHookTargets.push_back(target);
+    }
+}
+
+void ReleaseLegacyHooks() {
+    std::vector<void*> targets;
+    {
+        std::lock_guard<std::mutex> lock(g_legacyHooksMutex);
+        targets.swap(g_legacyHookTargets);
+    }
+    if (!GkmsHosted::g_servicesReady || !GkmsHosted::g_services.hooks.release) return;
+    for (auto it = targets.rbegin(); it != targets.rend(); ++it) {
+        if (*it) {
+            (void)GkmsHosted::g_services.hooks.release(GkmsHosted::g_services.hooks.context, *it);
+        }
+    }
+}
 }
 
 namespace GkmsHosted {
@@ -134,10 +162,23 @@ bool RegisterActorEntryBefore(const char* name, ActorEntryCallback callback) {
     GakuActorEntryBinding binding{GAKU_SERVICE_VERSION, sizeof(GakuActorEntryBinding),
         GAKU_ACTOR_ENTRY_BEFORE, name, callback, nullptr};
     const auto status = g_services.actorEntry.registerEntry(g_services.actorEntry.context, &binding);
+    if (status == GAKU_OK) {
+        g_actorEntryBeforeRegistered.store(true, std::memory_order_release);
+    }
     HostLog(status == GAKU_OK ? GAKU_LOG_INFO : GAKU_LOG_ERROR,
         std::string("actor-entry before registration ") + (status == GAKU_OK ? "ok" : "failed") +
         " (status=" + std::to_string(status) + ")");
     return status == GAKU_OK;
+}
+
+void UnregisterActorEntryBefore() {
+    if (!g_actorEntryBeforeRegistered.exchange(false, std::memory_order_acq_rel)) return;
+    if (!g_servicesReady || !g_services.actorEntry.unregisterEntry) return;
+    const auto status = g_services.actorEntry.unregisterEntry(
+        g_services.actorEntry.context, GAKU_ACTOR_ENTRY_BEFORE);
+    HostLog(status == GAKU_OK ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+        std::string("actor-entry before unregistration ") + (status == GAKU_OK ? "ok" : "failed") +
+        " (status=" + std::to_string(status) + ")");
 }
 
 void RecordCameraWriteTarget(uint32_t kind, void* target) {
@@ -203,7 +244,10 @@ public:
                     " thread=" + std::to_string(GetCurrentThreadId()));
             }
         }
-        if (status == GAKU_OK) return nullptr;
+        if (status == GAKU_OK) {
+            TrackLegacyHookTarget(addr);
+            return nullptr;
+        }
         return reinterpret_cast<void*>(static_cast<intptr_t>(status));
     }
 
@@ -338,10 +382,14 @@ void Tick(void*, float) {
     if (g_injected.load(std::memory_order_acquire)) GkmsHosted::TickFreeCameraShortcutBlock();
 }
 void Shutdown(void*) {
+    g_injected.store(false, std::memory_order_release);
     GakumasLocal::Config::enableFreeCamera=false;
     GkmsHosted::StopFreeCameraShortcutBlock();
+    GkmsHosted::UninstallWindowHookOnMainThread();
+    GkmsHosted::UnregisterActorEntryBefore();
     g_cameraRenders.Close();
     g_cameraWrites.Close();
+    ReleaseLegacyHooks();
 }
 #else
 GakuStatus Activate(const GakuHostApi* host, void**) {
@@ -587,9 +635,13 @@ void DesktopUi(void*) {
 }
 
 void Shutdown(void*) {
+    g_injected.store(false, std::memory_order_release);
     GkmsHosted::StopFreeCameraShortcutBlock();
+    GkmsHosted::UninstallWindowHookOnMainThread();
+    GkmsHosted::UnregisterActorEntryBefore();
     g_cameraRenders.Close();
     g_cameraWrites.Close();
+    ReleaseLegacyHooks();
     // Ordering is the contract: close and cancel background resource updates
     // first (they post Reload commands and own the live-tree commit gate),
     // capture the configuration while this thread still owns it, then close the

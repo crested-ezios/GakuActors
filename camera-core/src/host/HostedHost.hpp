@@ -72,6 +72,8 @@ bool ManagedBootstrapDone();
 // Unity main thread, idempotent: install the game window's keyboard chain once
 // the window is known to exist.
 void InstallWindowHookOnMainThread();
+void UninstallWindowHookOnMainThread();
+void UnregisterActorEntryBefore();
 void TickFreeCameraShortcutBlock();
 void StopFreeCameraShortcutBlock();
 uint32_t FreeCameraShortcutBlockReady();

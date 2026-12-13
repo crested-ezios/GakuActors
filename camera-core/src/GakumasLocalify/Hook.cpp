@@ -113,13 +113,21 @@ namespace GakumasLocal::HookMain {
     // through GetMethod(), so the generated IL2CPP function includes the
     // trailing MethodInfo* argument.
     DEFINE_HOOK(void, Internal_LogException, (void* ex, void* obj, void* mtd)) {
-        Internal_LogException_Orig(ex, obj, mtd);
+        if (Internal_LogException_Orig) {
+            Internal_LogException_Orig(ex, obj, mtd);
+        }
         static auto Exception_ToString = Il2cppUtils::GetMethod("mscorlib.dll", "System", "Exception", "ToString");
-        Log::LogUnityLog(ANDROID_LOG_ERROR, "UnityLog - Internal_LogException:\n%s", Exception_ToString->Invoke<Il2cppString*>(ex)->ToString().c_str());
+        if (!ex || !Exception_ToString) return;
+        const auto exStr = Exception_ToString->Invoke<Il2cppString*>(ex);
+        if (!exStr) return;
+        Log::LogUnityLog(ANDROID_LOG_ERROR, "UnityLog - Internal_LogException:\n%s", exStr->ToString().c_str());
     }
 
     DEFINE_HOOK(void, Internal_Log, (int logType, int logOption, UnityResolve::UnityType::String* content, void* context, void* mtd)) {
-        Internal_Log_Orig(logType, logOption, content, context, mtd);
+        if (Internal_Log_Orig) {
+            Internal_Log_Orig(logType, logOption, content, context, mtd);
+        }
+        if (!content) return;
         Log::LogUnityLog(ANDROID_LOG_VERBOSE, "Internal_Log:\n%s", content->ToString().c_str());
     }
 
@@ -872,10 +880,11 @@ namespace GakumasLocal::HookMain {
         Image_set_overrideSprite_Orig(self, ReplaceSpriteAssetByTextureName(sprite));
     }
 
-    DEFINE_HOOK(void, CanvasRenderer_SetTexture, (void* self, void* texture)) {
+    DEFINE_HOOK(void, CanvasRenderer_SetTexture, (void* self, void* texture, void* method)) {
         CanvasRenderer_SetTexture_Orig(
             self,
-            ReplaceTextureOrSpriteByObjectName(texture)
+            ReplaceTextureOrSpriteByObjectName(texture),
+            method
         );
     }
 
