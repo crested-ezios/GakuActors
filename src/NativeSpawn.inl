@@ -73,8 +73,85 @@ void SetPose(void* actor,const float* position,const float* rotation) {
     if(!p||!r||valueSize_(fromType_(param_(p,0)),&align)!=12||valueSize_(fromType_(param_(r,0)),&align)!=16)throw std::runtime_error("角色位置参数不匹配");
     void* pa[]{const_cast<float*>(position)},*ra[]{const_cast<float*>(rotation)};Call(p,t,pa);Call(r,t,ra);
 }
-void SetActorActive(void* actor,bool active) {
-    void* go=GameObject(actor);void* args[]{&active};Call(Method(objectClass_(go),"SetActive",1,false,{2}),go,args);
+void CompleteSpawnRig(void* animation,int instance) {
+    const auto prefix="Spawn rig before display: instance="+std::to_string(instance);
+    try {
+        Pin rig(*this,FieldObject(animation,"_actorAnimationRig"));
+        if(!rig.Get()){Trace((prefix+" rig=missing").c_str());return;}
+        Pin before(*this,FieldObject(rig.Get(),"manageData"));
+        Pin animator(*this,FieldObject(rig.Get(),"_animator"));
+        Pin job(*this,FieldObject(rig.Get(),"_job"));
+        auto* managerClass=Class("ActorAnimation","ActorAnimationManageData");
+        const auto scene=pending_.lease.identity.scene;
+        SpawnRigPeers peers;
+        std::string report=prefix+" scene="+std::to_string(scene)+" originalManagers=";
+        for(auto* actor:Objects(Class("Campus.Common","CampusActorController"))){
+            const int id=Int(actor,"GetInstanceID");
+            if(!id||id==instance||std::any_of(owned_.begin(),owned_.end(),[&](const auto& o){return o.identity.instance==id;}))continue;
+            if(std::none_of(pending_.baseline.begin(),pending_.baseline.end(),[&](const auto& a){
+                return a.instance==id&&a.scene==scene&&a.build&&a.active;
+            })||SceneOf(GameObject(actor))!=scene)continue;
+            Pin anim(*this,FieldObject(actor,"_actorAnimation"));
+            if(!anim.Get()||anim.Get()==animation)continue;
+            Pin other(*this,FieldObject(anim.Get(),"_actorAnimationRig"));
+            if(!other.Get()||other.Get()==rig.Get())continue;
+            Pin data(*this,FieldObject(other.Get(),"manageData"));
+            if(!data.Get()||objectClass_(data.Get())!=managerClass||!Bool(data.Get(),"get_isActiveAndEnabled"))continue;
+            peers.Observe(data.Get());
+            report+=std::to_string(id)+":"+std::to_string(Int(data.Get(),"GetInstanceID"))+",";
+        }
+        report+=" importedBefore="+std::to_string(before.Get()?Int(before.Get(),"GetInstanceID"):0)+
+            " animator="+std::to_string(bool(animator.Get()))+" job="+std::to_string(bool(job.Get()));
+        Pin shared(*this,peers.MissingBinding(before.Get()));
+        if(!shared.Get()){Trace((report+" result=unchanged").c_str());return;}
+        const auto field=FindField(objectClass_(rig.Get()),"manageData");
+        const auto update=Method(objectClass_(rig.Get()),"UpdateManageProperty",1,false,{0x12});
+        if(!setRigReference_||!field||!fieldFlags_||(fieldFlags_(field)&0x30)||
+           fromType_(fieldType_(field))!=managerClass||!animator.Get()||!job.Get()||
+           !update||typeCode_(result_(update))!=0x01||!assignable_(fromType_(param_(update,0)),objectClass_(animator.Get()))||
+           FieldObject(rig.Get(),"manageData")){
+            Trace((report+" result=unsupported").c_str());return;
+        }
+        void* args[]{animator.Get()};
+        setRigReference_(rig.Get(),field,shared.Get());
+        try {
+            if(FieldObject(rig.Get(),"manageData")!=shared.Get()){Trace((report+" result=not-set").c_str());return;}
+            Call(update,rig.Get(),args);
+        }catch(...){
+            if(FieldObject(rig.Get(),"manageData")==shared.Get()){
+                setRigReference_(rig.Get(),field,nullptr);
+                Call(update,rig.Get(),args);
+            }
+            throw;
+        }
+        Trace((report+(FieldObject(rig.Get(),"manageData")==shared.Get()?" result=linked":" result=replaced")).c_str());
+    }catch(const std::exception& e){Trace((prefix+" result=failed "+e.what()).c_str());}
+}
+void PrepareSpawnPhysics(void* actor,int instance) {
+    // Only the newly built controller is ours. Never reset a reference
+    // character or guess which graph to use in a nested actor hierarchy.
+    const char* status="unavailable";
+    try {
+        auto* klass=Class("Campus.Common","CampusActorAnimation");
+        const auto components=Method(objectClass_(actor),"GetComponentsInChildren",2,false,{0x12,2});
+        if(klass&&components){
+            Pin type(*this,typeObject_(classType_(klass)));
+            bool inactive=false;void* args[]{type.Get(),&inactive};
+            Pin array(*this,type.Get()?Call(components,actor,args):nullptr);
+            const auto count=array.Get()?arrayLength_(array.Get()):0;
+            if(count==1){
+                void* animation=*reinterpret_cast<void**>(static_cast<char*>(array.Get())+4*sizeof(void*));
+                if(animation&&assignable_(klass,objectClass_(animation))){
+                    CompleteSpawnRig(animation,instance);
+                    const auto reset=Method(objectClass_(animation),"ResetDynamicSkin",0,false);
+                    if(reset&&result_(reset)&&typeCode_(result_(reset))==0x01){
+                        Call(reset,animation);status="reset";
+                    }
+                }
+            }else if(count>1)status="ambiguous";
+        }
+    }catch(const std::exception&){status="failed";}
+    Trace(("Spawn native physics: instance="+std::to_string(instance)+" status="+status).c_str());
 }
 bool SetPresetActorName(void* actor,const std::string& face,int index,const std::string& presetName) {
     const auto name=ActorNameForFace(face,index,presetName);if(name.empty())return false;
@@ -133,6 +210,46 @@ bool ReleaseLease(const ActorLease& lease) {
         if(Int(a,"GetInstanceID")==lease.identity.instance)return false;
     Trace("Cleanup confirmed: owned instance already absent; no destruction invoked");return true;
 }
+// Scale the common neck joint once, before physics and renderer activation.
+bool ApplyHeadSize(void* actor,int permille) {
+    if(permille==1000)return true;
+    try {
+        std::vector<void*> nodes{Call(On(actor,"get_transform"),actor)};
+        void* joint=nullptr;
+        for(size_t i=0;i<nodes.size();++i){
+            if(nodes.size()>8192)return false;
+            auto* node=nodes[i];
+            if(Text(node,"get_name")=="Neck"){
+                if(auto* head=UniqueResourceChild(node,"Head")){
+                    if(joint)return false;
+                    joint=head;
+                }
+            }
+            auto children=Children(node);
+            nodes.insert(nodes.end(),children.begin(),children.end());
+        }
+        if(!joint)return false;
+        const auto setter=Method(objectClass_(joint),"set_localScale",1,false,{0x11});
+        uint32_t align{};
+        if(!setter||valueSize_(fromType_(param_(setter,0)),&align)!=12)return false;
+        auto read=[&](float (&v)[3]){
+            auto* box=Call(On(joint,"get_localScale"),joint);
+            if(!box||valueSize_(objectClass_(box),&align)!=12)return false;
+            std::memcpy(v,unbox_(box),12);return true;
+        };
+        float size[3],actual[3];
+        if(!read(size))return false;
+        for(auto& axis:size){
+            if(!std::isfinite(axis)||axis<=0)return false;
+            axis*=permille/1000.f;
+        }
+        void* args[]{size};Call(setter,joint,args);
+        if(!read(actual))return false;
+        for(int i=0;i<3;++i)if(!(std::fabs(actual[i]-size[i])<0.00001f))return false;
+        Trace(("Spawn Head localScale verified: permille="+std::to_string(permille)).c_str());
+        return true;
+    }catch(const std::exception& e){Trace(e.what());return false;}
+}
 bool StartSpawn(const Preset& p,int reference) {
     if(!MutationsEnabled())return RejectMutation("spawn");
     if(!Ready()){notice="游戏运行时尚未就绪";return false;}
@@ -172,7 +289,7 @@ bool StartSpawn(const Preset& p,int reference) {
         Pin existing(*this,Call(On(a,"get_descriptor"),a));
         if(existing.Get()&&existing.Get()==descriptor.Get()){Fault("描述工厂返回既有角色共享对象，拒绝修改身份");return false;}
     }
-    Pending next;next.active=true;next.started=std::chrono::steady_clock::now();next.resultClass=tupleClass;next.displayName=p.name;
+    Pending next;next.active=true;next.started=std::chrono::steady_clock::now();next.resultClass=tupleClass;next.displayName=p.name;next.headPermille=p.headPermille;
     next.lease.manager=Int(manager,"GetInstanceID");next.lease.identity.scene=scene;next.lease.identity.index=index;next.lease.preset=p.id;
     static uint64_t serial{};next.lease.identity.unique="gakuactors-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(++serial);
     Pin id(*this,stringNew_(next.lease.identity.unique.c_str()));void* idArgs[]{id.Get()};Call(setId,descriptor.Get(),idArgs);
@@ -200,12 +317,24 @@ bool StartSpawn(const Preset& p,int reference) {
         void* registered=AtIndex(manager,index);
         if(!registered||Int(registered,"GetInstanceID")!=identity.instance)throw std::runtime_error("独立控制器未注册到预期索引");
         owned_.push_back(pending_.lease);
-        // Keep only our new object inactive until the full native build ends;
-        // ordinary active-only actor scans must not bind an empty stand-in.
-        SetActorActive(actor.Get(),false);
+        // Keep the GameObject active during BuildAsync to match native actor
+        // initialization (avoiding deferred OnEnable / duplicate PlayableGraph
+        // roots); hide only the renderer until build completes.
+        bool rendererActive=false;void* hideArgs[]{&rendererActive};
+        if(const auto setRenderer=Method(objectClass_(actor.Get()),"SetRendererActive",1,false,{2}))
+            Call(setRenderer,actor.Get(),hideArgs);
         if(!BaselinePreserved(pending_.baseline,CaptureActors()))throw std::runtime_error("创建独立控制器后既有角色状态变化，未执行构建");
         const auto ownBuild=Method(objectClass_(actor.Get()),"BuildAsync",3,false,{0x12,0x12,0x11});
         if(ownBuild!=build)throw std::runtime_error("新人物构建方法与预检不一致");
+        // Let native model initialization see the spawn pose from the start.
+        SetPose(actor.Get(),pending_.position,pending_.rotation);
+        auto* spawnObject=GameObject(actor.Get());
+        if(!Bool(spawnObject,"get_activeInHierarchy")){
+            bool active=true;void* activate[]{&active};
+            Call(Method(objectClass_(spawnObject),"SetActive",1,false,{2}),spawnObject,activate);
+            if(!Bool(spawnObject,"get_activeInHierarchy"))
+                throw std::runtime_error("独立人物所在层级未激活，无法初始化原生物理");
+        }
         void* buildArgs[]{settings.Get(),descriptor.Get(),unbox_(token.Get())};Pin task(*this,Call(ownBuild,actor.Get(),buildArgs));
         if(!task.Get())throw std::runtime_error("完整构建任务为空");
         pending_.task=newHandle_(task.Get(),false);if(!pending_.task)throw std::runtime_error("构建任务保留失败");
@@ -265,20 +394,39 @@ void PollSpawn() {
         if(!ResolveLease(pending_.lease))throw std::runtime_error("管理器索引的实例归属已变化");
         if(!BaselinePreserved(pending_.baseline,CaptureActors()))throw std::runtime_error("既有角色集合或身份发生变化，已锁定后续操作");
         if(!current.build)throw std::runtime_error("原生 IsBuildSuccess=false");
-        bool active=true;void* args[]{&active};Call(Method(objectClass_(actor.Get()),"SetRendererActive",1,false,{2}),actor.Get(),args);
-        const auto evidence=InspectBuiltModel(actor.Get(),pending_.requested);std::string error;
-        if(!ValidateModelReadiness(evidence,error))throw std::runtime_error(error);
+        if(!Bool(GameObject(actor.Get()),"get_activeInHierarchy"))
+            throw std::runtime_error("独立人物在构建期间失活，取消交接以避免重复初始化");
         // The motion plugin identifies active actors from the face model or
         // the GameObject name. Use the actual built face, not preset category.
         try {
             if(!SetPresetActorName(actor.Get(),pending_.requested.face,current.index,pending_.displayName))
                 Trace("Spawn actor name unavailable: face identity or Unity name setter unavailable");
         }catch(const std::exception& e){Trace((std::string("Spawn actor name unavailable: ")+e.what()).c_str());}
-        SetPose(actor.Get(),pending_.position,pending_.rotation);SetActorActive(actor.Get(),true);
+        float builtPosition[3],builtRotation[4];
+        Pose(actor.Get(),builtPosition,builtRotation);
+        const float dx=builtPosition[0]-pending_.position[0];
+        const float dy=builtPosition[1]-pending_.position[1];
+        const float dz=builtPosition[2]-pending_.position[2];
+        const float displacement=std::sqrt(dx*dx+dy*dy+dz*dz);
+        float rotationDot=0.0f;
+        for(size_t i=0;i<4;++i)rotationDot+=builtRotation[i]*pending_.rotation[i];
+        const bool correctPose=!(displacement<=0.00001f&&std::fabs(rotationDot)>=0.9999999f);
+        if(correctPose)SetPose(actor.Get(),pending_.position,pending_.rotation);
+        Trace(("Spawn initial pose: instance="+std::to_string(current.instance)+
+               " build_displacement="+std::to_string(displacement)+
+               " corrected_before_display="+std::to_string(correctPose)).c_str());
+        const bool sized=ApplyHeadSize(actor.Get(),pending_.headPermille);
+        if(!sized)Trace("Spawn Head scale unavailable or readback failed");
+        PrepareSpawnPhysics(actor.Get(),current.instance);
+        bool active=true;void* args[]{&active};Call(Method(objectClass_(actor.Get()),"SetRendererActive",1,false,{2}),actor.Get(),args);
+        const auto evidence=InspectBuiltModel(actor.Get(),pending_.requested);std::string error;
+        if(!ValidateModelReadiness(evidence,error))throw std::runtime_error(error);
         if(!BaselinePreserved(pending_.baseline,CaptureActors()))throw std::runtime_error("激活独立人物后既有角色状态发生变化");
         for(auto& o:owned_)if(o.identity.instance==current.instance){std::memcpy(o.spawnPosition,pending_.position,sizeof(o.spawnPosition));o.ready=true;}
         Trace(("Spawn isolated READY: instance="+std::to_string(current.instance)+" index="+std::to_string(current.index)+" parts="+std::to_string(evidence.parts)+" native_bone_entries="+std::to_string(evidence.nativeBones)+" existing_actors_preserved=1").c_str());
-        notice="独立人物已完成原生构建并显示在参考主角色位置；动作绑定仍需在动作插件中操作";DropPending();
+        notice="独立人物已完成原生构建并显示在参考主角色位置；动作绑定仍需在动作插件中操作";
+        if(!sized)notice="人物已加入，但未能确认头部大小，请查看日志";
+        DropPending();
     }catch(const std::exception& e) {
         if(complete) {
             bool released=false;try{released=ReleaseLease(pending_.lease);}catch(...){}

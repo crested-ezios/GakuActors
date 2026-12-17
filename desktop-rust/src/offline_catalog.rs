@@ -5,15 +5,18 @@ use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 
 fn path(game:&Path)->std::path::PathBuf { game.join("GakuLoader/Cache/gakuactors") }
 fn read(p:&Path)->Option<Value> { serde_json::from_slice(&std::fs::read(p).ok()?).ok() }
-fn manifest(game:&Path)->String {
-    let Some(saved)=read(&path(game).join("model-icons/index.json")).and_then(|v|v["manifest"].as_str().map(str::to_owned)) else{return String::new();};
-    let latest=std::fs::read_dir(game.join("octo/pdb/400")).ok().into_iter().flatten().flatten().filter_map(|entry| {
+pub fn latest_manifest(game:&Path)->Option<String> {
+    std::fs::read_dir(game.join("octo/pdb/400")).ok().into_iter().flatten().flatten().filter_map(|entry| {
         let name=entry.file_name().to_string_lossy().into_owned();let number=name.parse::<u64>().ok()?;
         let meta=std::fs::metadata(entry.path().join("octocacheevai")).ok()?;
         let nanos=meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
         Some((number,format!("{name}:{}:{nanos}",meta.len())))
-    }).max_by_key(|v|v.0);
-    if latest.is_some_and(|(_,stamp)|stamp==saved){saved}else{String::new()}
+    }).max_by_key(|v|v.0).map(|(_,stamp)|stamp)
+}
+fn manifest(game:&Path)->String {
+    let Some(latest)=latest_manifest(game) else{return String::new();};
+    let index=read(&path(game).join("model-icons/index.json"));
+    if index.is_some_and(|index|index["manifest"].as_str()==Some(latest.as_str())){latest}else{String::new()}
 }
 pub fn needs_prefetch(game:&Path)->bool {
     let stamp=manifest(game);if stamp.is_empty(){return true;}
@@ -75,16 +78,61 @@ pub fn load(game: &Path) -> Value {
         }
     }
     if parts.iter().any(Vec::is_empty) { return catalog; }
-    for (key, mut extra) in [("characters", names.into_iter().map(|(id,name)|json!({"id":id,"name":name})).collect()),
+    for (key, extra) in [("characters", names.into_iter().map(|(id,name)|json!({"id":id,"name":name})).collect()),
                              ("bodies", std::mem::take(&mut parts[0])), ("heads", std::mem::take(&mut parts[1]))] {
         let mut existing = catalog[key].as_array().cloned().unwrap_or_default();
-        existing.retain(|row| row["provisional"] != true);
-        extra.retain(|row| !existing.iter().any(|other| other["id"] == row["id"]));
-        existing.extend(extra);
+        for row in extra {
+            if let Some(old) = existing.iter_mut().find(|old| old["id"] == row["id"]) {
+                if old["provisional"] == true || (key == "characters" && old["name"] == old["id"]) {
+                    *old = row;
+                }
+            } else {
+                existing.push(row);
+            }
+        }
         catalog[key] = existing.into();
     }
     catalog["provisional"] = false.into();
     catalog
+}
+
+pub fn refresh(game: &Path) -> Result<(Value, super::legacy::icons::Cache, String), String> {
+    refresh_mode(game,false,&|_|{})
+}
+pub fn refresh_mode(game:&Path,full:bool,progress:&dyn Fn(String))->Result<(Value,super::legacy::icons::Cache,String),String>{
+    use super::legacy::icons;
+    let latest = latest_manifest(game).ok_or("找不到本地游戏资源清单。")?;
+    let portraits=path(game).join("model-icons/portraits-v1.json");
+    if full || manifest(game) != latest {
+        progress("重读游戏资源清单并核验角色头像…".into());
+        icons::build_index(game)?;
+        if manifest(game) != latest {
+            return Err("游戏资源清单正在变更，请更新完成后重新读取。".into());
+        }
+    } else if !portraits.is_file() && !needs_prefetch(game) {
+        // One-time migration for existing offline costume caches.
+        let _ = icons::build_index(game);
+    }
+
+    // Local bundles are sufficient. A cache miss must never delay the game pipe.
+    if full || needs_prefetch(game) {
+        progress("检查本地缩略图源文件，重建缺失图片…".into());
+        let _ = icons::background_prefetch(game);
+    }
+    let catalog = load(game);
+    let count = |key| catalog[key].as_array().map_or(0, Vec::len);
+    if count("bodies") == 0 || count("heads") == 0 {
+        return Err("游戏安装目录中没有可用的身体和头部目录。".into());
+    }
+    let cache = icons::Cache::load(game);
+    let (ready, total) = cache.check_pixels(full,progress)?;
+    if manifest(game) != latest {
+        return Err("游戏资源清单正在变更，请更新完成后重新读取。".into());
+    }
+    let revision = latest.split(':').next().unwrap_or_default();
+    let status = format!("已读取本地清单 {revision} · 身体 {} · 头部 {} · 缩略图 {ready}/{total}", count("bodies"), count("heads"));
+    let status=if full {format!("头像 {} · 缩略图 {ready}/{total}",cache.portrait_count())}else{status};
+    Ok((catalog, cache, status))
 }
 
 pub fn save(game:&Path,snapshot:&Value) {

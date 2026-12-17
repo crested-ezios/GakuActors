@@ -33,6 +33,14 @@ $common=@('/nologo','/std:c++20','/utf-8','/EHsc','/MT','/W4','/DNOMINMAX',"/I$r
 Push-Location -LiteralPath $OutputRoot
 try {
     if($Target -in @('All','Tests')){
+        # Compare the plugin descriptor with the desktop manifest, even if
+        # integrated-cmake contains a version header from an older build.
+        $manifest=Get-Content -LiteralPath (Join-Path $repo 'desktop-rust/Cargo.toml') -Raw
+        $package=[regex]::Match($manifest,'(?ms)^\[package\]\s*(.*?)(?=^\[|\z)').Groups[1].Value
+        $version=[regex]::Match($package,'(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+[-+a-zA-Z0-9.]*)"').Groups[1].Value
+        if(-not $version){throw 'Missing desktop package version.'}
+        Set-Content -LiteralPath (Join-Path $OutputRoot 'obj/GakuActorsVersion.h') -Encoding Ascii -Value ('#define GAKUACTORS_VERSION "'+$version+'"')
+        $common+="/I$OutputRoot/obj"
         $isolatedTemp=Join-Path $OutputRoot 'test-temp'
         New-Item -ItemType Directory -Path $isolatedTemp -Force | Out-Null
         $env:TEMP=$isolatedTemp;$env:TMP=$isolatedTemp

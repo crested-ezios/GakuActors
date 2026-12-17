@@ -63,6 +63,7 @@ class NativeApi {
     void* (*fieldType_)(const void*){};
     uint32_t (*fieldFlags_)(const void*){};
     void* (*fieldValue_)(const void*,void*){};
+    void (*setRigReference_)(void*,const void*,void*){};
     bool creationEnabled_{},faulted_{};
     struct ResourceScan {
         void* iterator{};const void* moveNext{},*current{},*converter{};
@@ -78,6 +79,7 @@ class NativeApi {
         void* task{},*awaiter{},*cancellation{},*resultClass{};
         ActorLease lease;ModelAssets requested;
         std::string displayName;
+        int headPermille{1000};
         std::vector<ActorIdentity> baseline;
         float position[3]{},rotation[4]{0,0,0,1};
         std::chrono::steady_clock::time_point started;
@@ -91,6 +93,7 @@ class NativeApi {
         std::chrono::steady_clock::time_point started;
     } modelEdit_;
     std::vector<void*> frameRoots_;
+    struct MusicDownload {void* handle{};std::vector<std::string> names;} musicDownload_;
     struct PreLivePending {void* list{},*original{},*replacement{},*fixed{},*task{};bool active{};} preLivePending_;
     int admittedScene_{};
     struct ResourceLease {
@@ -163,6 +166,7 @@ public:
         Export(fieldType_,"il2cpp_field_get_type");
         Export(fieldFlags_,"il2cpp_field_get_flags");
         Export(fieldValue_,"il2cpp_field_get_value_object");
+        Export(setRigReference_,"il2cpp_field_set_value_object");
         Export(valueBox_,"il2cpp_value_box");
         Export(nestedTypes_,"il2cpp_class_get_nested_types");
         return ok;
@@ -178,7 +182,9 @@ public:
         return m&&typeCode_(result_(m))==0x0e&&fromType_(param_(m,1))==time?m:nullptr;
     }
     void* Class(const char* ns,const char* name) {
-        size_t count{};const auto items=assemblies_(domainGet_(),&count);
+        if(!assemblies_||!domainGet_||!classFind_||!image_)return nullptr;
+        auto* domain=domainGet_();if(!domain)return nullptr;
+        size_t count{};const auto items=assemblies_(domain,&count);
         if(!items||count>8192)return nullptr;
         for(size_t i=0;i<count;++i)if(void* c=classFind_(image_(items[i]),ns,name))return c;
         return nullptr;
@@ -399,7 +405,25 @@ public:
         Pin scene(*this,Call(On(go,"get_scene"),go));
         ActorScene out;out.handle=SceneOf(go);out.owner=Text(scene.Get(),"get_name");out.active=ActiveSceneName();return out;
     }
-    void SetAdmittedScene(int scene){if(scene!=admittedScene_){poseBaselines_.clear();if(modelEdit_.original&&!modelEdit_.active)DropModelEdit();}admittedScene_=scene;}
+    int PhotographyCastOwner() {
+        int owner=0;
+        for(void* actor:Objects(Class("Campus.Common","CampusActorController"))) {
+            void* go=GameObject(actor);
+            if(!go || !Bool(go,"get_activeInHierarchy"))continue;
+            const auto observed=ObserveActorScene(actor);
+            if(observed.owner!="Photography" || !observed.handle)continue;
+            if(owner && observed.handle!=owner)return 0;
+            owner=observed.handle;
+        }
+        return owner;
+    }
+    void SetAdmittedScene(int scene) {
+        if(scene==admittedScene_)return;
+        poseBaselines_.clear();
+        if(modelEdit_.original&&!modelEdit_.active)DropModelEdit();
+        admittedScene_=scene;
+        EnableCreation(scene!=0);
+    }
     int PerformanceScene()const{return admittedScene_;}
     void Pose(void* actor,float* position,float* rotation) {
         void* transform=Call(On(actor,"get_transform"),actor);
@@ -623,6 +647,7 @@ public:
     #include "NativeCamera.inl"
     #include "NativeThumbnail.inl"
     #include "NativeResourceIndex.inl"
+    #include "NativeMusicDownload.inl"
     bool DiagnoseActorManagerRelations() {
         const int scene=PerformanceScene();if(!scene)return false;
         Trace("Diagnostic manager relationships BEGIN (read only; no update or bind)");
@@ -758,7 +783,7 @@ public:
     void Shutdown() {
         // The host may shut down off the Unity thread. Do not invoke Unity or
         // destroy actors here; the process/owning scene handles destruction.
-        creationEnabled_=false;admittedScene_=0;StopResourceScan(false);DropPending(false);DropModelEdit();ClearPreLivePending();owned_.clear();EndFrame();
+        creationEnabled_=false;admittedScene_=0;StopMusicDownload();StopResourceScan(false);DropPending(false);DropModelEdit();ClearPreLivePending();owned_.clear();EndFrame();
     }
 };
 }
